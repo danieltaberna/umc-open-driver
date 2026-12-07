@@ -1,0 +1,42 @@
+; UMC22 Open Driver - binds the Behringer UMC22 (TI PCM2902, USB\VID_08BB&PID_2902) to the
+; Microsoft WinUSB driver so the user-mode umc22 engine can stream to it directly (ASIO mode).
+; No kernel code of our own is installed: winusb.sys is Microsoft-signed.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = USBDevice
+ClassGUID   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider    = %ProviderName%
+CatalogFile = umc22_winusb.cat
+DriverVer   = 12/07/2026,0.1.0.0
+PnpLockdown = 1
+
+[Manufacturer]
+%ProviderName% = Umc22,NTamd64,NTarm64
+
+[Umc22.NTamd64]
+%DeviceName% = Umc22_Install, USB\VID_08BB&PID_2902
+
+[Umc22.NTarm64]
+%DeviceName% = Umc22_Install, USB\VID_08BB&PID_2902
+
+[Umc22_Install]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[Umc22_Install.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[Umc22_Install.HW]
+AddReg = Umc22_AddReg
+
+[Umc22_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{2A05708A-D193-46D5-B633-EE444B8ED3B9}"
+; Audio streams must never be suspended mid-session.
+HKR,,DeviceIdleEnabled,0x10001,0
+HKR,,SystemWakeEnabled,0x10001,0
+
+[Strings]
+ProviderName = "UMC22 Open Driver"
+DeviceName   = "UMC22 Audio Interface (ASIO mode)"
