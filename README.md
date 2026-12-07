@@ -1,183 +1,269 @@
 # UMC22 Open Driver
 
-A modern, low-latency replacement for Behringer's unmaintained `BEHRINGER_2902_X64_2.8.40` (2009)
-driver, built specifically for the **Behringer UMC22**. It also works with other TI PCM2902-based
-interfaces such as the UCA202, UCA222 and UFO202, because they share the same USB ID.
+**A free, open-source, low-latency ASIO driver and control panel for the Behringer U-PHORIA UMC22 on
+Windows 10 and 11.** It replaces Behringer's unmaintained 2009 driver (`BEHRINGER_2902_X64_2.8.40`)
+with a modern engine: multi-client ASIO, a channel strip with noise gate, compressor and EQ, computer
+sound and ASIO at the same time, and your mic with effects in Discord, Valorant or OBS. No Voicemeeter
+needed.
 
-- **ASIO driver** with multi-client support (several DAWs at once) and loopback inputs.
-- **Software mixer and DSP**: a channel strip per input (trim, polarity, high-pass, gate, compressor,
-  3-band EQ), software monitoring, a monitor controller (volume, mute, dim, mono, swap) and a safety
-  limiter.
-- **Windows audio and ASIO at the same time**: browsers, games and system sounds play through the
-  UMC22 while your DAW uses ASIO, with Voicemeeter-style **A/B routing**. A is the UMC22 output, B is a
-  Windows mic for Discord or OBS. The inputs, desktop audio and DAW can each go to A and/or B, and B can
-  take the raw or the processed mic. ASIO offers both the processed inputs and the raw ones (inputs 5/6). This replaces
-  Voicemeeter; it borrows a virtual audio device such as the free VB-CABLE (see below).
-- **Control panel** (WinUI 3) in a "modern analog" style, with an **overview** and a **Settings** view:
-  - The overview is one 19" rack with three units bolted to its rails. The top unit is a live drawing
-    of the UMC22: its CLIP / -6 / -30 lights follow your real input levels, its **STATUS** light (where
-    the unit has POWER) shows the engine state and opens Troubleshooting, and its **RESTART** and
-    **SETTINGS** push buttons work. The middle unit holds the everyday controls: inputs, monitor,
-    output (with needle VU meters) and computer sound. The bottom unit is an LCD strip with the
-    session stats, where **‹ ›** change the buffer size live.
-  - **Settings** has plain-named pages: Mixer, Mic & instrument, Speakers & headphones, Computer
-    sound, General and Troubleshooting.
-- **One-click mode switch** between ASIO mode and Windows mode (Windows' own driver instead of this engine).
-- **No kernel code.** The device runs on Microsoft's signed `winusb.sys`. Everything else is user mode.
-- **Built to be light.** It uses 0% CPU when idle, about 1% while streaming, and lower sample rates
-  cost less.
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+![Platform: Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6)
+![Device: Behringer UMC22](https://img.shields.io/badge/device-Behringer%20UMC22-555)
+
+![The control panel: a rack with the UMC22, the mic effects and the meters](docs/images/overview.png)
+
+> Not affiliated with or endorsed by Behringer or Music Tribe. See [Trademarks](#licence-and-trademarks).
+
+## Why
+
+The UMC22's official driver, *BEHRINGER USB AUDIO 2.8.40*, dates from October 2009. It is a generic
+driver for the TI PCM2902 chip, written for Windows Vista, 7 and 8, with no effects and no mixer (see the
+[comparison](#compared-with-behringers-driver-2840) below). This project gives the same hardware:
+
+- **Lower, steadier latency.** Down to 32-sample buffers, measured at 0 dropouts in 5-minute runs at 48 kHz.
+- **Several music apps at once** (FL Studio, Reaper, Ableton Live, Cubase, …), each with its own fader.
+- **Computer sound next to ASIO.** Browser, games and system sounds keep playing through the UMC22
+  while your DAW runs.
+- **Your mic in games and calls, with effects.** Low cut, noise gate, compressor and EQ go to
+  Discord, Valorant or OBS. Your DAW still records the clean input.
+- **A control panel that looks like the hardware.** The knobs and buttons on the drawing work.
+- **Very light.** 0% CPU when idle, about 1% while streaming. No kernel code at all.
+
+## Compared with Behringer's driver 2.8.40
+
+| | Behringer USB Audio 2.8.40 | UMC22 Open Driver |
+|---|---|---|
+| **Released** | October 2009 (made by usb-audio.de), not updated since | 2026, open source (GPL-3.0) |
+| **Made for** | Windows Vista, 7 and 8, 64-bit | Windows 10 and 11, 64-bit |
+| **Kernel code** | Two kernel drivers (`busb2902.sys`, `busbwdm.sys`) | None: Microsoft's own WinUSB driver plus a user-mode service |
+| **ASIO** | 32 and 64-bit | 32 and 64-bit; several apps at once (up to 8), each with its own fader |
+| **Buffer size** | "Performance mode" presets | Any size from 32 to 2048 samples, changed live from a dropdown |
+| **Hearing yourself** | Input monitor on/off | Software monitoring with level and pan, through the effects |
+| **Output controls** | Mute | Hardware volume, mute, dim, mono, left/right swap, safety limiter |
+| **Effects on the inputs** | None | Low cut, noise gate, compressor and 3-band EQ per input |
+| **Computer sound** | Its own Windows playback device | Mixed next to ASIO through a Windows device, with its own level and mute |
+| **Mic for Discord or games** | Its own Windows recording device, without effects | Your mic with effects through VB-CABLE, while the DAW records the clean input |
+| **Meters and diagnostics** | Latency readout | Input meters, VU meters with dB readouts, dropout counter, one-click diagnostic report |
+| **USB port** | Installs only on the port used during setup | Also tied to one port (the UMC22 has no serial number); one button rebinds a new port |
+| **Going back** | Uninstall with its `Setup.exe` | One-click switch between this engine and Windows' own driver; the old driver is backed up |
+
+<sub>The 2.8.40 column comes from that package's readme, INF files and ASIO control panel; it is not a
+benchmark. Both drivers support the same hardware limits: 16-bit, up to 48 kHz.</sub>
+
+## Features
+
+| | |
+|---|---|
+| **ASIO driver "UMC22"** | 64-bit and 32-bit. Buffers 32–2048 samples, 32 / 44.1 / 48 kHz. Multi-client: up to 8 apps at once. By default the DAW sees only *In 1* and *In 2*, so picking the mic is simple. |
+| **Clean DAW, processed apps** | The DAW records the dry inputs. The effects go to computer apps and your monitoring. Optional extra inputs: the effected version (*In 1 FX / In 2 FX*) and loopback ("what you hear"). |
+| **Mic FX** | Per input: low cut, noise gate (noise reduction), compressor, 3-band EQ, trim and polarity. Stages that are off cost nothing. |
+| **Working faceplate** | GAIN (digital trim), DIRECT MONITOR (hear yourself, with a level knob), OUTPUT (hardware volume), MUTE, DIM, and MONO per input. Live CLIP / -6 / -30 lights. |
+| **Computer sound** | Windows sound through the UMC22 next to ASIO, with level, mute and a "who hears what" mixer. One-click setup. |
+| **Mic for apps** | Your mic (with FX) as a microphone that Discord, Valorant, Zoom or OBS can pick. The panel names exactly which device to choose. |
+| **Monitoring and output** | Software monitoring, hardware volume / mute / dim (no CPU cost), mono and swap checks, safety limiter, TPDF or noise-shaped dither to 16-bit. |
+| **Meters** | Needle VU meters for DAW, computer and everything you hear, each with an exact dB readout. |
+| **Status at a glance** | Sample rate, buffer size (a dropdown, changed live), latency, connected apps, dropouts. One-click restart and diagnostic report. |
+| **Plain-language settings** | Mixer, Mic & instrument, Speakers & headphones, Computer sound, General, Troubleshooting. |
+
+<table>
+<tr>
+<td><img src="docs/images/computer-sound.png" alt="Computer sound settings with the one-click setup" /></td>
+<td><img src="docs/images/mic-and-instrument.png" alt="Mic and instrument settings" /></td>
+</tr>
+<tr>
+<td align="center">Computer sound: one-click setup</td>
+<td align="center">Mic & instrument: who gets the effects</td>
+</tr>
+</table>
+
+## Quick start
+
+You need administrator rights once.
+
+1. **Get the files.** Build them (see [Build](#build)), or unpack a release into a folder.
+2. **Run `installer\install.ps1` as administrator.** It:
+   - backs up the Behringer driver to `backup\` (it stays installed, so you can switch back);
+   - trusts the driver catalogue's local certificate;
+   - binds the UMC22 to Microsoft's WinUSB driver ("ASIO mode");
+   - registers the ASIO driver as **"UMC22"**;
+   - starts the background service at sign-in.
+3. **Unplug and replug the UMC22** once, if Windows asks for a restart.
+4. **In your DAW, choose the ASIO driver "UMC22"** and, for now, **set the sample rate to 48 kHz**
+   (see [Known issues](#known-issues)).
+
+Open the control panel from the tray icon, or from your DAW's ASIO settings ("control panel").
+
+### Computer sound and a mic for Discord or games
+
+The panel connects Windows to the UMC22 through Windows audio devices. In **Settings → Computer
+sound**, pick one of two one-click setups:
+
+| Setup | What you need | How it works |
+|---|---|---|
+| **Simple · free** (recommended) | The free [VB-CABLE](https://vb-audio.com/Cable/) | Windows plays into your PC's built-in output (muted automatically while this runs) and the engine captures it. Your VB-CABLE carries the mic. In your apps, pick **"CABLE Output"** as the microphone. |
+| **Virtual cables** | VB-CABLE plus a second cable (e.g. VB-CABLE A+B) | Windows plays into one cable and your mic goes into the other. |
+
+The **To apps** screen on the overview always says which microphone to pick, or what is missing.
+
+### Switching back to Behringer's driver
+
+- **ASIO mode** runs this engine: every feature, lowest latency.
+- **Windows mode** hands the UMC22 back to Windows' own class driver.
+
+Switch in the tray menu or in **Settings → General → Driver**. Each switch asks for administrator
+approval. To uninstall, run `installer\uninstall.ps1` as administrator; add `-RestoreBehringer` to
+reinstall the old driver from the backup.
+
+## FAQ and troubleshooting
+
+**It crackles, even at buffer 2048.**
+Set your DAW to **48 kHz**. At 44.1 kHz the UMC22's USB stream drops out now and then, below the DAW
+buffer, so a bigger buffer doesn't help. The status strip marks 44.1 kHz with ⚠. A fix is planned
+(see [Known issues](#known-issues)).
+
+**Valorant / Discord hears my computer sound or an echo instead of my mic.**
+The app is using the cable that carries computer sound. Choose the device the **To apps** screen
+names (with the "Simple · free" setup, that's **CABLE Output**). If the screen says *Needs a 2nd
+cable*, press **Use this** on **Simple · free**.
+
+**Computer sound is muffled.**
+Turn off **Audio enhancements** and **Spatial sound** for the output computer sound plays into
+(Windows Settings → System → Sound → that device). Laptop speaker tuning is meant for tiny speakers.
+
+**My DAW lists lots of inputs (mono, stereo, FX, loopback).**
+By default the DAW only sees *In 1* and *In 2*. The extra pairs are switches under **Settings → Mic
+& instrument → Inputs your DAW can choose**. Restart the DAW's audio after changing them.
+
+**Is the UMC22 stereo or mono?**
+It has two mono inputs (input 1: mic / line, input 2: instrument), sent over USB as one stereo
+pair. **MONO** on each input puts it in the middle for monitoring and apps; the DAW always gets
+each input on its own.
+
+**I plugged it into another USB port and it's gone.**
+The UMC22 has no serial number, so Windows ties the driver to the port. Press **Use the UMC22 with
+this app** in **Settings → General** once.
+
+**Where are the settings and logs?**
+In `%APPDATA%\umc22\`: `settings.json`, `windows.json`, `umc22svc.log`, `panel.log`. **Settings →
+Troubleshooting → Create diagnostic report** collects everything for a bug report.
 
 ## Hardware facts
 
-These are measured from the real device; details are in [docs/hardware.md](docs/hardware.md).
+Measured on the real device; more in [docs/hardware.md](docs/hardware.md).
 
 | | |
 |---|---|
 | Chip | TI PCM2902 (USB `08BB:2902`), USB 1.1 full speed, USB Audio Class 1.0 |
-| Playback | 2 ch 16-bit, 32 / 44.1 / 48 kHz, adaptive (rate set by data volume, no rate control) |
-| Capture | 2 ch 16-bit, 48 / 44.1 / 32 / 22.05 / 16 / 11.025 kHz (one alt setting per rate) |
-| Controls | Hardware mute and per-channel volume on the output (-127..0 dB, 1 dB steps) |
-| Analog only | GAIN 1/2, OUTPUT, DIRECT MONITOR button, +48 V phantom (rear switch): software can neither read nor set them |
-| Not in hardware | 24-bit, more than 48 kHz, firmware updates |
+| Playback | 2 ch 16-bit, 32 / 44.1 / 48 kHz |
+| Capture | 2 ch 16-bit, 48 / 44.1 / 32 / 22.05 / 16 / 11.025 kHz |
+| Controls over USB | Output mute and per-channel volume (-127..0 dB, 1 dB steps) |
+| Analog only | GAIN 1/2, OUTPUT, DIRECT MONITOR, +48 V phantom (rear switch): software can't read or set them |
+| Not in hardware | 24-bit, above 48 kHz, firmware updates |
 
-## Measured performance (this machine, UMC22)
+Other PCM2902 interfaces with the same USB ID (Behringer UCA202, UCA222, UFO202) may work too, but are
+untested.
 
-| Buffer | Rate | Round trip reported to the DAW | Engine xruns (10 s) | Host CPU |
+## Measured performance
+
+On the developer's machine (UMC22, Windows 11):
+
+| Buffer | Rate | Latency reported to the DAW | Dropouts (10 s) | Host CPU |
 |---|---|---|---|---|
 | 32 | 48 kHz | 2.1 ms in, 10.1 ms out | 0 | 0.6% |
 | 64 | 48 kHz | 2.8 ms in, 10.8 ms out | 0 | 0.4% |
 | 128 | 48 kHz | 4.1 ms in, 12.1 ms out | 0 | 0.6% |
-| 256 | 44.1 kHz | 8.3 ms in, 19.2 ms out | 0 | 0.2% |
 
-- **5-minute stress test** at 64 samples / 48 kHz: 225,009 of 225,009 callbacks, 0 engine xruns,
-  0 USB errors, DSP load 0.33%.
-- The service uses 0 ms of CPU over 10 s when idle, and about 2.5 MB of private memory.
-- The 32-bit ASIO driver (`umc22_asio32.dll`, for 32-bit hosts) talks to the same service. It is
-  built with `cmake -S . -B build32 -A Win32` and passes the same loopback test.
-- The USB engine alone uses about 1% of one core at 48 kHz in full duplex.
-- Loopback is bit-exact (it has been null-tested).
-- The latencies above are computed by the driver. To measure your real round trip, connect a cable
-  from OUT L to IN 1 and run `umc22_probe latency`.
-
-## Install
-
-You need administrator rights once.
-
-1. **Build** (see below), or unpack a release into a folder.
-2. **Run `installer\install.ps1` as administrator.** It does five things:
-   - backs up the Behringer driver to `backup\` (it stays installed, so you can switch back);
-   - trusts the driver catalogue's local certificate;
-   - binds the UMC22 to WinUSB (ASIO mode);
-   - registers the ASIO driver as **"UMC22"**;
-   - enables the background service at sign-in.
-3. **Unplug and replug the UMC22** once, if Windows asks for a restart.
-4. **In your DAW, choose the ASIO driver "UMC22".**
-
-To open the control panel, click the tray icon or choose "control panel" in your DAW's ASIO settings.
-
-### ASIO mode and Windows mode
-
-- **ASIO mode** runs this engine: lowest latency, every feature, several DAWs at once. Windows system
-  sounds don't use the UMC22 in this mode.
-- **Windows mode** hands the UMC22 back to Windows' own class driver, for browsers, games and calls.
-
-Switch modes from the tray menu or from *Settings → Driver mode*. Each switch asks for administrator
-approval.
-
-### Uninstall
-
-Run `installer\uninstall.ps1` as administrator. Add `-RestoreBehringer` to reinstall the old driver
-from the backup.
-
-## Using it
-
-| Where | What |
-|---|---|
-| **DAW** | Driver "UMC22": inputs *In 1*, *In 2*, *Loopback L/R*; outputs *Out L/R*. Buffers 32–2048 samples, 32 / 44.1 / 48 kHz. |
-| **Second DAW** | It also opens "UMC22" and follows the first DAW's sample rate and buffer size. Both play at once, and each gets its own fader in the panel. |
-| **Loopback** | Record or stream "what you hear" (the final mix) through inputs 3/4. |
-| **Tray icon** | Mute, dim, software monitoring, Windows audio, force restart, mode switch, start with Windows. |
-| **DAW → ASIO panel button** | Opens this control panel (or brings it to the front). |
-| **Panel overview** | Rack view: live device with STATUS light and RESTART / SETTINGS buttons, input meters, low cut, mono input, monitor knob, volume knob with mute/dim and VU meters, computer sound level, live buffer size. |
-| **Panel → Settings → Mixer** | What you hear (mic & instrument, computer sound, music apps), levels, a fader per music app, monitor pan. |
-| **Panel → Settings → Mic & instrument** | Channel strip for each input. Gain itself is set with the analog knobs. |
-| **Panel → Settings → Speakers & headphones** | Hardware volume, mute and dim (no CPU cost), mono and swap checks, limiter. |
-| **Panel → Settings → Computer sound** | Setup steps, which virtual device Windows plays to, making it Windows' output, and the UMC22 as a mic in other apps (what they hear, which cable). |
-| **Panel → Settings → General** | Start-up, sample rate and buffer, expert options, driver mode, reset. |
-| **Panel → Settings → Troubleshooting** | Quick fixes, live state, latency, dropouts, USB errors, and a one-click report. |
-
-Settings live in `%APPDATA%\umc22\` (`settings.json`, and `windows.json` for the Windows audio devices). Logs are `umc22svc.log` and
-`panel.log` in the same folder.
+- **5-minute stress test** at 64 samples / 48 kHz: 225,009 of 225,009 callbacks, 0 dropouts, 0 USB errors.
+- **Idle:** the service uses no CPU and about 2.5 MB of memory. The panel exits fully when closed.
+- **Loopback** is bit-exact (null-tested).
+- To measure your real round trip, connect OUT L to IN 1 with a cable and run `umc22_probe latency`.
 
 ## Build
 
 Requirements:
-- Visual Studio 2026 with the C++ workload and the Windows SDK (the WDK is not needed);
+- Visual Studio 2026 with the C++ workload and the Windows SDK (no WDK needed);
 - the .NET 10 SDK, for the panel;
-- the Steinberg ASIO SDK unpacked into `third_party/asiosdk`. It is dual-licensed (Steinberg ASIO
-  licence or GPLv3) and is not committed.
+- the [Steinberg ASIO SDK](https://www.steinberg.net/developers/), unpacked into `third_party/asiosdk`
+  (not committed; this project uses it under its GPLv3 option).
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Release          # engine, service, ASIO DLL, tools, tests
-build\bin\Release\umc22_tests.exe             # unit tests (descriptor, scheduler, DSP)
-powershell -File driver\sign.ps1              # sign the WinUSB INF catalogue (local cert)
-powershell -File installer\make-icon.ps1      # only when the icon design changes
+build\bin\Release\umc22_tests.exe             # unit tests
+cmake -S . -B build32 -G "Visual Studio 18 2026" -A Win32
+cmake --build build32 --config Release --target umc22_asio   # 32-bit ASIO DLL for 32-bit hosts
+powershell -File driver\sign.ps1              # sign the WinUSB INF catalogue (local certificate)
 dotnet publish src\panel -c Release -r win-x64 -p:Platform=x64 -o build\bin\Release\panel
 ```
 
-The NativeAOT publish needs `vswhere.exe` on `PATH`. It lives in
-`C:\Program Files (x86)\Microsoft Visual Studio\Installer`.
+Copy `build32\bin\Release\umc22_asio32.dll` next to `umc22svc.exe`. The NativeAOT publish needs
+`vswhere.exe` on `PATH` (it lives in `C:\Program Files (x86)\Microsoft Visual Studio\Installer`).
 
-## Layout
-
-```
-src/usb/        WinUSB device, UAC1 descriptor parser, isochronous engine, packet scheduler
-src/dsp/        parameters, channel strip, mixer, limiter, dither
-src/service/    umc22svc: owns the device, engine thread, clients, tray, control pipe
-src/ipc/        shared-memory layout and pipe client shared by the service and the ASIO DLL
-src/asio/       umc22_asio.dll (thin ASIO client) and asio_host_test
-src/panel/      WinUI 3 control panel (C#, NativeAOT): home screen, device drawing, knobs, advanced pages
-assets/         app icon: umc22.svg (master), umc22.ico (rendered by installer/make-icon.ps1)
-tools/          umc22_probe (recon / test / diagnostics), umc22_setup (driver binding)
-driver/         WinUSB INF and catalogue signing
-installer/      install / uninstall scripts
-docs/           hardware facts, control protocol
-```
+Developer notes, hard-won lessons and open items are in [docs/HANDOFF.md](docs/HANDOFF.md); the control
+protocol is in [docs/protocol.md](docs/protocol.md).
 
 ## How it works
 
 ```
  DAW A ─┐ ASIO buffers live in shared memory (no copies)
  DAW B ─┤        ┌────────────── umc22svc ──────────────┐
-        └──────► │ engine thread: strip → clients → mix │ ◄── panel (pipe + shared meters)
-                 │ USB thread: WinUSB isochronous I/O   │ ◄── tray
+        └──────► │ engine thread: FX → clients → mix    │ ◄── panel (pipe + shared meters)
+ Windows ◄─────► │ Windows bridge: computer sound, mic  │ ◄── tray
+                 │ USB thread: WinUSB isochronous I/O   │
                  └───────────────┬──────────────────────┘
                                  ▼  winusb.sys (Microsoft)
                                UMC22
 ```
 
-- The **USB thread** keeps capture and playback transfers queued, and wakes about once per half
-  block. The capture stream is the device clock; playback is refilled on the same wake-up.
-- The **engine thread** wakes once per block. It runs only the DSP stages that are switched on, hands
-  the block to every running client, waits for them (bounded, so a stalled DAW cannot glitch the
-  others) and mixes.
-- **When idle**, the streams stop 2 s after the last client leaves. The service then sleeps on events
-  and uses no CPU.
+- **No kernel code.** The UMC22 runs on Microsoft's signed `winusb.sys`. Everything else is user mode.
+- The **USB thread** keeps capture and playback transfers queued; the capture stream is the clock.
+- The **engine thread** wakes once per block, runs only the effects that are on, hands the block to
+  every app, waits for them (bounded, so one stalled app can't glitch the others) and mixes.
+- The **Windows bridge** captures computer sound and plays the mic into a cable through WASAPI, with
+  a drift-locked resampler per direction.
+- **When idle**, the streams stop 2 s after the last app leaves and the service sleeps.
 
-## Status and limitations
+```
+src/usb/        WinUSB device, UAC1 descriptor parser, isochronous engine, packet scheduler
+src/dsp/        parameters, channel strip, mixer, limiter, dither, drift resampler
+src/service/    umc22svc: owns the device, engine thread, clients, Windows bridge, tray, control pipe
+src/ipc/        shared-memory layout and pipe client shared by the service and the ASIO DLL
+src/asio/       umc22_asio.dll (thin ASIO client) and asio_host_test
+src/panel/      WinUI 3 control panel (C#, NativeAOT)
+tools/          umc22_probe (diagnostics and tests), umc22_setup (driver binding)
+driver/         WinUSB INF and catalogue signing
+installer/      install / uninstall scripts
+docs/           hardware facts, control protocol, developer notes, screenshots
+```
 
-- **Windows audio needs a virtual audio device.** Windows only gives audio devices to kernel drivers,
-  and this project has none, so the bridge borrows one: install [VB-CABLE](https://vb-audio.com/Cable/)
-  (free; VB-CABLE A+B for playback *and* microphone), pick it under *Settings → Computer sound*, and press
-  *Make it Windows' output*. Windows audio adds about 30 ms of latency (fine for video and calls)
-  and keeps the engine running (about 1% CPU) while it is on. A virtual device of our own would need a
+## Known issues
+
+- **44.1 kHz crackles.** The USB stream restarts about 10 times more often at 44.1 kHz than at 48 kHz.
+  Use 48 kHz until it is fixed (the plan: run the device at 48 kHz and convert in the engine).
+- **Windows needs a virtual cable for the mic.** Windows only lets kernel drivers create audio devices,
+  and this project has none, so the mic for apps borrows VB-CABLE. A device of our own would need a
   Microsoft-signed kernel driver.
-- **Self-signed driver catalogue.** The installer trusts a locally generated certificate. Wide
-  distribution would need proper signing.
-- **No update check yet.** There is no release feed for it to check.
-- **The control panel uses about 90 MB of private memory while open.** That is WinUI 3's baseline,
-  and above the 60 MB target. It uses 0 when closed (it exits fully) and about 0.6% CPU while
-  metering.
-- **Plugging into a different USB port means rebinding.** The UMC22 has no serial number, so Windows
-  ties the driver choice to the port. On a new port, use *Settings → Driver mode → ASIO mode* once.
+- **Self-signed driver catalogue.** The installer trusts a locally generated certificate.
+- **The panel uses about 90 MB while open** (WinUI 3's baseline). It uses nothing when closed.
+- **Another USB port means rebinding** (see the FAQ).
+- **No releases or update check yet.**
+
+## Contributing
+
+Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). For audio problems,
+attach the diagnostic report from **Settings → Troubleshooting**.
+
+## Licence and trademarks
+
+Licensed under the [GNU General Public License v3.0](LICENSE). It uses the Steinberg ASIO SDK under
+that SDK's GPLv3 licence option; the SDK itself is not included.
+
+*Behringer*, *U-PHORIA* and *UMC22* are trademarks of Music Tribe; they are used here only to say which
+hardware this software is for. This project is not affiliated with, endorsed by or supported by
+Behringer or Music Tribe. *ASIO* is a trademark of Steinberg Media Technologies GmbH. *VB-CABLE* and
+*Voicemeeter* are products of VB-Audio Software. *Windows* is a trademark of Microsoft.
+
+<sub>Keywords: Behringer UMC22 driver, BEHRINGER USB AUDIO 2.8.40 alternative, UMC22 ASIO driver, U-PHORIA UMC22 Windows 11 driver, UMC22 low
+latency, UMC22 crackling fix, UMC22 noise gate, UMC22 Discord mic, UMC22 Valorant mic, Behringer ASIO
+alternative, free ASIO driver, multi-client ASIO, Voicemeeter alternative, TI PCM2902, UCA202, UCA222,
+WinUSB audio, USB audio interface driver.</sub>

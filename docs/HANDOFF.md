@@ -39,56 +39,27 @@ Windows audio through the UMC22 next to ASIO (replacing Voicemeeter), and a WinU
 - the service idles at 0 ms CPU and about 2.5 MB private memory;
 - the panel uses about 98 MB while open, and 0 when closed.
 
-## 3. State of this machine (important before touching anything)
+## 3. Development machine
 
-- **The UMC22 is in ASIO mode.** It is bound to WinUSB through our INF (`oem198.inf`, provider "UMC22 Open
-  Driver"). The device instance is `USB\VID_08BB&PID_2902\5&264d7523&0&3`. That's port-specific,
-  because the device has no serial number.
-- **The Behringer driver is still installed but unused.** Its packages are `oem86.inf` (busb2902) and
-  `oem21.inf` (busbwdm). They are backed up in `backup/behringer-2.8.40/`.
-  - The old "BEHRINGER USB AUDIO" ASIO entry still shows in DAWs, and doesn't work in this mode.
-- **Driver catalogue trust:** `driver/umc22_winusb.cat` is signed with a self-signed cert
-  ("CN=UMC22 Open Driver (local)", in CurrentUser\My). That cert is trusted in LocalMachine Root and
-  TrustedPublisher.
-- **ASIO registration:**
-  - 64-bit: `HKLM\SOFTWARE\ASIO\UMC22`
-  - 32-bit: `HKLM\SOFTWARE\WOW6432Node\ASIO\UMC22`
-  - CLSID `{8A01559B-15CB-479B-9BC2-6E51F876D6E7}`
-  - Both point at `build\bin\Release\`.
-- **Laptop speakers (2026-12-08):** the built-in output is the laptop's own speakers (Realtek ALC295). The bridge
-  mutes a non-virtual playback endpoint while it captures it (loopback is taken before the endpoint mute; verified:
-  capture at full level while muted) and restores it in `Dir::close()`. A killed service leaves it muted. The user
-  turned off Audio enhancements and Spatial sound on it, which had made computer sound muffled.
-- **Windows audio setup (2026-12-08): "Simple · free"** (`win.via` = 1). Windows' default output is
-  **Speakers (Realtek)**; the bridge loopback-captures it into the mix (nothing is plugged into the Realtek
-  jacks). The one VB-CABLE is the mic: the B bus (mic with FX) goes into "CABLE Input", and apps such as
-  Valorant pick **"CABLE Output"**. `daw.raw` = 1 (FL Studio records dry), `route.in.b.raw` = 0. The user
-  chose this over buying VB-CABLE A+B or an EV certificate for a driver of our own (no free way to
-  sign a kernel driver; test signing breaks Valorant's Vanguard). The panel offers both methods as one-click
-  setups under Settings → Computer sound, for open-source users too.
-- **Start-at-sign-in is NOT set.** The auto-mode classifier blocked writing the HKCU Run key. The user
-  needs to toggle it in the tray, or in the panel under Settings → General. Until then, the ASIO DLL starts
-  `umc22svc.exe` on demand.
+The state of the developer's own PC (driver package numbers, device instance, which Windows audio setup is
+active, toolchain paths) is kept in `docs/LOCAL-MACHINE.md`, which is git-ignored. Typical setup:
+
+- **Toolchain:** Visual Studio 2026 (v18) with its bundled CMake (often not on `PATH`), the Windows SDK
+  (no WDK needed), the .NET 10 SDK, and the Steinberg ASIO SDK in `third_party/asiosdk` (git-ignored).
+- **Installed state after `installer\install.ps1`:** the UMC22 bound to WinUSB through our INF; the
+  self-signed catalogue certificate ("CN=UMC22 Open Driver (local)") trusted in LocalMachine Root and
+  TrustedPublisher; ASIO registered under `HKLM\SOFTWARE\ASIO\UMC22` and
+  `HKLM\SOFTWARE\WOW6432Node\ASIO\UMC22` (CLSID `{8A01559B-15CB-479B-9BC2-6E51F876D6E7}`).
 - **User data** is in `%APPDATA%\umc22\`: `settings.json`, `windows.json` (bridge devices), `scenes\`
-  (no longer shown in the panel), `umc22svc.log`, `panel.log`, `diagnostics.txt`.
-- **Voicemeeter Banana is still installed and running** (2026-12-07), using the UMC22 ASIO driver as its
-  output, and Windows' default output is "Voicemeeter AUX Input". The user wants to drop Voicemeeter
-  for the Windows bridge. `win.on` is left **off** so audio isn't doubled while Voicemeeter still routes.
-  No VB-CABLE is installed yet, so the microphone direction has no device.
-- **Toolchain:**
-  - VS Community 2026 (v18). Its CMake is at
-    `C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`
-    and is **not on PATH**.
-  - Windows SDK 10.0.26100. There is no WDK, and none is needed.
-  - The .NET 10 SDK is installed per-user at `%LOCALAPPDATA%\Microsoft\dotnet` (**not on PATH**).
-  - The ASIO SDK is unpacked in `third_party/asiosdk` (git-ignored).
-- **Shell:** the session runs without admin. Anything that touches drivers or HKLM goes through a UAC prompt
-  (`Start-Process -Verb RunAs`). The user has approved those prompts so far.
+  (not shown in the panel), `umc22svc.log`, `panel.log`, `diagnostics.txt`.
+- **Admin:** anything that touches drivers or HKLM needs elevation (`Start-Process -Verb RunAs`). Never
+  start `umc22svc.exe` elevated (lesson 6).
 
 ## 4. Git
 
-The repo is initialised on `main` with **no commits yet**; everything is untracked. The user hasn't asked
-for a commit, so ask before making one.
+The first commit is on the branch `initial-import` (2026-12-08); ask the user before committing. The
+project is GPL-3.0 (the ASIO SDK's GPLv3 option) and is being prepared for GitHub as
+`umc22-open-driver`; see [PUBLISHING.md](PUBLISHING.md).
 
 `.gitignore` already excludes:
 - `build/` and `build32/`;
@@ -96,7 +67,8 @@ for a commit, so ask before making one.
 - `BEHRINGER_2902_X64_2.8.40/`, which is proprietary;
 - `backup/`;
 - the generated `.cat` and `.cer`;
-- the panel's `bin/` and `obj/`.
+- the panel's `bin/` and `obj/`;
+- `docs/LOCAL-MACHINE.md`, the developer's machine state.
 
 ## 5. Build and run cheat-sheet
 

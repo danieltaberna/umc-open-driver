@@ -1,0 +1,11 @@
+# Normalise line endings in the repository; Windows scripts keep CRLF in checkouts.
+* text=auto
+*.ps1 text eol=crlf
+*.inf text eol=crlf
+*.rc text eol=crlf
+*.def text eol=crlf
+
+# Binary assets
+*.png binary
+*.ico binary
+*.bin binary
