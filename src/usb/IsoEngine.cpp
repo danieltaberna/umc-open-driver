@@ -69,9 +69,10 @@ bool IsoEngine::allocateStream(Stream& s, bool playback, std::string* error) {
         playGroup_ = wake / packetsPer; // transfers per wake-up
     } else {
         // Many small transfers in flight cost no latency (each completes as soon as its packets
-        // arrive) but give the thread up to 8 wake periods of slack before data is lost.
+        // arrive) but give the thread slack before data is lost: at least 8 wake periods and
+        // about 48 ms (16 ms at a 2 ms wake was not enough while a busy DAW competed for the CPU).
         packetsPer = wake;
-        transfers = 8;
+        transfers = std::max<uint32_t>(8, (48 + wake - 1) / wake);
     }
 
     s.buffer.assign(static_cast<size_t>(transfers) * packetsPer * s.maxPacket, 0);
@@ -218,10 +219,13 @@ bool IsoEngine::giveUp(uint32_t reason, uint32_t error) {
 }
 
 bool IsoEngine::noteResult(bool failed) {
-    // A device that fails every transfer (wedged, or yanked without a clean removal) must not keep
-    // the thread busy: after ~100 consecutive failed transfers report it as lost.
+    // One failed transfer is a glitch: the ring restart below fixes it. Several in a row mean the
+    // stream is stuck in a state a ring restart can't clear (seen at 44.1 kHz: every restart failed
+    // again until 100 had gone by, about a second of broken sound). Report it as lost after 4: the
+    // service checks the device is still there and reopens the stream from scratch, which works,
+    // in a few hundredths of a second. A really unplugged or wedged device takes the same path.
     consecutiveFailures_ = failed ? consecutiveFailures_ + 1 : 0;
-    return consecutiveFailures_ < 100;
+    return consecutiveFailures_ < 4;
 }
 
 bool IsoEngine::onPlaybackGroupDone() {
@@ -332,7 +336,10 @@ bool IsoEngine::prepare(std::string* error) {
 void IsoEngine::run() {
     DWORD taskIndex = 0;
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
-    if (mmcss) AvSetMmThreadPriority(mmcss, AVRT_PRIORITY_HIGH);
+    // CRITICAL, above a DAW's own audio threads (Pro Audio, up to HIGH): a heavy project once kept
+    // this thread off the CPU past the end of its queue, and every late transfer failed (error 31,
+    // thousands of stream restarts at 44.1 kHz in FL Studio). It needs well under 1 ms per wake.
+    if (mmcss) AvSetMmThreadPriority(mmcss, AVRT_PRIORITY_CRITICAL);
 
     bool lost = false;
     while (true) {

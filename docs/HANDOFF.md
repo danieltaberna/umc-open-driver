@@ -238,7 +238,16 @@ umc22svc ── engine thread (per block: strip → clients → mix → dither �
    UMC22 wires any HID buttons is unknown.
 10. **No update check yet:** there is no release feed.
 11. **ARM64** build of the C++ parts, which hasn't been tried.
-12. **44.1 kHz stream errors: confirmed as the user's crackle (2026-12-08).** The log since 2026-12-07 shows 43
+12. **Stream errors under a busy DAW (re-diagnosed 2026-12-08, fix awaiting a real FL Studio session).**
+    Isolated tests at 44.1 kHz are clean: umc22_probe input-only, output-only and duplex for 20 s, duplex
+    for 40 s under full normal-priority CPU load, and the service with asio_host_test and the Windows
+    bridge for 60 s at 44.1 and 48 kHz, all with 0 USB errors. The failures (error 31 on capture transfers,
+    up to ~3,900 ring restarts in 10 min) happened while FL Studio ran a heavy project, mostly at 44.1 kHz,
+    so the rate correlation was probably load. Cause: the USB thread ran at MMCSS Pro Audio / HIGH, the same
+    level as a DAW's audio threads, and was starved past the end of its 16 ms capture queue. Fix: the USB
+    thread now runs at AVRT_PRIORITY_CRITICAL and the capture ring holds about 48 ms (no latency cost).
+    If errors persist in FL Studio, next: a deeper playback queue, or running the device at 48 kHz always.
+    Earlier note (before the re-diagnosis):  The log since 2026-12-07 shows 43
     device-lost events at 44.1 kHz against 1 at 48 kHz (about 10x more per block), with up to ~100 ring restarts
     in 10 minutes at 2048 samples; first failure is a *capture* completion with error 31. The buffer size makes no
     difference (this is below the DAW buffer). The panel marks 44.1 kHz with a warning; the user was told to run FL

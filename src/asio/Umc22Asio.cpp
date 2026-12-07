@@ -347,6 +347,9 @@ private:
     void run() {
         DWORD task = 0;
         HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
+        // The DAW renders its whole mix on this thread (bufferSwitch): give it the priority ASIO hosts
+        // expect from a driver's callback thread, above ordinary Pro Audio work.
+        if (mmcss) AvSetMmThreadPriority(mmcss, AVRT_PRIORITY_HIGH);
         auto& c = slot();
         ASIOTime time{};
         while (running_) {

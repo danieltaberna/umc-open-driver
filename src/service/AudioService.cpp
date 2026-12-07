@@ -550,7 +550,11 @@ void AudioService::processBlock(uint32_t n) {
     // 3. Wait for them, bounded so a stuck DAW can never stall the device stream.
     bool finished[ipc::kMaxClients] = {};
     if (count) {
-        // Up to 80% of a block. A client that missed one deadline (a CPU spike) still gets the full
+        // A whole block, as other ASIO drivers give a DAW: the playback ring is prefilled with a block
+        // plus two wake periods and 1 ms, so waiting one block still leaves that margin for the USB
+        // thread. (80% dropped the blocks of a heavy FL Studio project that took 85-95% of a block,
+        // which it would have finished in time on any other driver.)
+        // A client that missed one deadline (a CPU spike) still gets the full
         // wait, so it is mixed again as soon as it keeps up. Only clients that missed many in a row
         // (paused, stalled or stopping) get a short wait, so they can't cost the others time; they
         // are still waited on every block and come back the moment they answer.
@@ -558,7 +562,7 @@ void AudioService::processBlock(uint32_t n) {
         constexpr uint32_t kStalledBlocks = 16;
         bool anyActive = false;
         for (uint32_t i = 0; i < count; ++i) anyActive |= missed_[slots[i]] < kStalledBlocks;
-        const DWORD budgetMs = std::max<DWORD>(1, static_cast<DWORD>(n * (anyActive ? 800 : 250) / rate_));
+        const DWORD budgetMs = std::max<DWORD>(1, static_cast<DWORD>(n * (anyActive ? 1000 : 250) / rate_));
         if (WaitForMultipleObjects(count, waiting, TRUE, budgetMs) < WAIT_OBJECT_0 + count) {
             std::fill(finished, finished + count, true);
         } else {

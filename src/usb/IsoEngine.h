@@ -105,7 +105,7 @@ private:
     bool noteResult(bool failed); // false once failures look permanent
     // Records why streaming stopped and returns false. Reasons: 1 capture completion fatal,
     // 2 capture resubmit failed, 3 playback completion fatal, 4 playback resubmit failed,
-    // 5 consecutive failed transfers, 6 no completion within 1 s.
+    // 5 four failed transfers in a row (stream stuck; the service reopens it), 6 no completion within 1 s.
     bool giveUp(uint32_t reason, uint32_t error);
     bool restartStream(Stream& s, bool playback);
     void noteFirstFailure(uint32_t where, uint32_t error, uint32_t usbdStatus);
