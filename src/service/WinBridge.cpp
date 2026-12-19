@@ -453,25 +453,48 @@ void WinBridge::run() {
             CoTaskMemFree(mix);
             return fail(d, id, name, "unsupported mix format");
         }
+        // Some drivers (seen with Realtek after its format or effects were changed) reject the very
+        // mix format they report. Then let Windows convert: same format, AUTOCONVERTPCM.
+        auto init = [&](IAudioClient* c, DWORD flags, REFERENCE_TIME buffer) {
+            HRESULT r = c->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, buffer, 0, mix, nullptr);
+            if (r == AUDCLNT_E_UNSUPPORTED_FORMAT)
+                r = c->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                  flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                  buffer, 0, mix, nullptr);
+            return r;
+        };
+        const char* step = "initialize";
         if (d == 0) {
-            h = x.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, kCaptureBuffer, 0, mix, nullptr);
+            step = "initialize capture";
+            h = init(x.client.Get(), AUDCLNT_STREAMFLAGS_LOOPBACK, kCaptureBuffer);
             if (SUCCEEDED(h)) h = x.client->GetService(IID_PPV_ARGS(&x.capture));
             // Loopback delivers nothing while no app plays; a silent stream of our own keeps its
             // clock running, so the drift loop stays locked and sound starts without re-priming.
-            if (SUCCEEDED(h)) h = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &x.keepClient);
-            if (SUCCEEDED(h)) h = x.keepClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, kRenderBuffer, 0, mix, nullptr);
+            if (SUCCEEDED(h)) {
+                step = "initialize keep-alive";
+                h = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &x.keepClient);
+            }
+            if (SUCCEEDED(h)) h = init(x.keepClient.Get(), 0, kRenderBuffer);
             if (SUCCEEDED(h)) h = x.keepClient->GetService(IID_PPV_ARGS(&x.keepRender));
             if (SUCCEEDED(h)) h = x.keepClient->GetBufferSize(&x.keepFrames);
+            if (FAILED(h) && x.capture) {
+                // The keep-alive is a convenience: some drivers refuse a render stream (seen with
+                // Realtek laptop speakers, 0x88890008 even with AUTOCONVERTPCM). Capture without it;
+                // the stream then re-syncs when sound starts after a silence.
+                x.keepRender.Reset();
+                x.keepClient.Reset();
+                h = S_OK;
+            }
         } else {
-            h = x.client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, kRenderBuffer, 0, mix, nullptr);
+            h = init(x.client.Get(), 0, kRenderBuffer);
             if (SUCCEEDED(h)) h = x.client->GetService(IID_PPV_ARGS(&x.render));
         }
         CoTaskMemFree(mix);
         if (SUCCEEDED(h)) h = x.client->GetBufferSize(&x.bufferFrames);
-        if (FAILED(h)) return fail(d, id, name, hr("initialize", h));
+        if (FAILED(h)) return fail(d, id, name, hr(step, h));
         x.tmp.assign(static_cast<size_t>(std::max<UINT32>(x.bufferFrames, 4096)) * 2, 0.0f);
         if (d == 0) {
-            h = x.keepClient->Start();
+            h = x.keepClient ? x.keepClient->Start() : S_OK;
             if (SUCCEEDED(h)) h = x.client->Start();
             if (FAILED(h)) return fail(d, id, name, hr("start", h));
             // A real output (the "built-in output" setup, e.g. laptop speakers) would also play the
@@ -590,6 +613,7 @@ void WinBridge::run() {
             playRing_.write(x.tmp.data(), frames);
             if (FAILED(h = x.capture->ReleaseBuffer(frames))) return h;
         }
+        if (!x.keepClient) return S_OK; // capturing without a keep-alive stream
         UINT32 pad = 0;
         if (FAILED(h = x.keepClient->GetCurrentPadding(&pad))) return h;
         const UINT32 want = static_cast<UINT32>(x.fmt.rate * kRenderFill);
