@@ -43,6 +43,7 @@ struct IsoStats {
     std::atomic<uint64_t> playedFrames{0};
     std::atomic<uint32_t> capturePacketErrors{0};
     std::atomic<uint32_t> streamRestarts{0};
+    std::atomic<uint32_t> playbackRestarts{0}; // the part of streamRestarts that was playback
     std::atomic<uint32_t> wakeups{0};
     std::atomic<uint32_t> minCaptureFrames{UINT32_MAX};
     std::atomic<uint32_t> maxCaptureFrames{0};
@@ -102,7 +103,7 @@ private:
     bool onCaptureDone();
     bool onPlaybackGroupDone();
     static bool isFatal(DWORD error);
-    bool noteResult(bool failed); // false once failures look permanent
+    bool noteResult(uint32_t& failures, bool failed); // false once failures look permanent
     // Records why streaming stopped and returns false. Reasons: 1 capture completion fatal,
     // 2 capture resubmit failed, 3 playback completion fatal, 4 playback resubmit failed,
     // 5 four failed transfers in a row (stream stuck; the service reopens it), 6 no completion within 1 s.
@@ -120,7 +121,8 @@ private:
     uint32_t frameBytes_ = 4;
     uint32_t playPacketsPerTransfer_ = 1;
     uint32_t playGroup_ = 1; // transfers completed per playback wake-up
-    uint32_t consecutiveFailures_ = 0;
+    uint32_t captureFailures_ = 0;  // failed transfers in a row, per stream: capture successes must
+    uint32_t playbackFailures_ = 0; // not hide a playback stream that keeps failing (silent output)
     int64_t qpcFreq_ = 1;
     HANDLE stopEvent_ = nullptr;
     std::thread thread_;

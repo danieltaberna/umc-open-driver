@@ -170,7 +170,7 @@ bool IsoEngine::onCaptureDone() {
             stats_.capturedFrames.fetch_add(frames, std::memory_order_relaxed);
         }
     }
-    if (!noteResult(broken)) return giveUp(5, 0);
+    if (!noteResult(captureFailures_, broken)) return giveUp(5, 0);
     if (broken || !submitCapture(t, true)) return restartStream(cap_, false);
     cap_.next = (cap_.next + 1) % cap_.transfers.size();
     return true;
@@ -181,6 +181,7 @@ bool IsoEngine::onCaptureDone() {
 // ring cleanly: abort, drain, requeue every transfer in order from the next free frame.
 bool IsoEngine::restartStream(Stream& s, bool playback) {
     stats_.streamRestarts.fetch_add(1, std::memory_order_relaxed);
+    if (playback) stats_.playbackRestarts.fetch_add(1, std::memory_order_relaxed);
     WINUSB_INTERFACE_HANDLE h = device_->handle(s.iface);
     WinUsb_AbortPipe(h, s.endpoint);
     for (auto& t : s.transfers) {
@@ -218,14 +219,17 @@ bool IsoEngine::giveUp(uint32_t reason, uint32_t error) {
     return false;
 }
 
-bool IsoEngine::noteResult(bool failed) {
+bool IsoEngine::noteResult(uint32_t& failures, bool failed) {
     // One failed transfer is a glitch: the ring restart below fixes it. Several in a row mean the
     // stream is stuck in a state a ring restart can't clear (seen at 44.1 kHz: every restart failed
     // again until 100 had gone by, about a second of broken sound). Report it as lost after 4: the
     // service checks the device is still there and reopens the stream from scratch, which works,
     // in a few hundredths of a second. A really unplugged or wedged device takes the same path.
-    consecutiveFailures_ = failed ? consecutiveFailures_ + 1 : 0;
-    return consecutiveFailures_ < 4;
+    // Counted per stream: with one shared counter every good capture transfer reset it, so a
+    // playback stream failing on every refill restarted forever and drained the output (silence
+    // until a manual restart, found 2026-12-19).
+    failures = failed ? failures + 1 : 0;
+    return failures < 4;
 }
 
 bool IsoEngine::onPlaybackGroupDone() {
@@ -239,7 +243,7 @@ bool IsoEngine::onPlaybackGroupDone() {
             noteFirstFailure(3, e, (t.length << 16) | (t.offset & 0xFFFF));
             broken = true;
         }
-        if (!noteResult(broken)) return giveUp(5, 0);
+        if (!noteResult(playbackFailures_, broken)) return giveUp(5, 0);
         if (broken) return restartStream(play_, true);
         fillPlayback(t);
         if (!submitPlayback(t, true)) return restartStream(play_, true);
@@ -259,8 +263,10 @@ bool IsoEngine::start(WinUsbDevice& device, const IsoConfig& config, IsoCallback
     stats_.playedFrames = 0;
     stats_.capturePacketErrors = 0;
     stats_.streamRestarts = 0;
+    stats_.playbackRestarts = 0;
     stats_.wakeups = 0;
-    consecutiveFailures_ = 0;
+    captureFailures_ = 0;
+    playbackFailures_ = 0;
     stats_.lostReason = 0;
     stats_.maxWaitUs = 0;
     stats_.firstFailWhere = 0;
@@ -348,13 +354,24 @@ void IsoEngine::run() {
         auto playGroupEvent = [&] {
             return play_.transfers[(play_.next + playGroup_ - 1) % play_.transfers.size()].ov.hEvent;
         };
-        HANDLE waits[2] = {stopEvent_, cap_.active ? cap_.transfers[cap_.next].ov.hEvent : playGroupEvent()};
+        HANDLE waits[3] = {stopEvent_, cap_.active ? cap_.transfers[cap_.next].ov.hEvent : playGroupEvent()};
+        DWORD count = 2;
+        if (cap_.active && play_.active) {
+            // Safety net: also wake when playback is down to its last two wake periods of queued
+            // packets (never the transfer the normal refill waits for, so no extra wake-ups while
+            // capture is on time). When capture completions came late (waits of 25-35 ms were
+            // logged against a 24 ms playback queue), the queue ran dry, every refill failed and
+            // the output went silent.
+            const size_t n = play_.transfers.size(), g = playGroup_;
+            const size_t ahead = std::max<size_t>(g, n > 2 * g + 1 ? n - 2 * g - 1 : 0);
+            waits[count++] = play_.transfers[(play_.next + ahead) % n].ov.hEvent;
+        }
         LARGE_INTEGER t0, t1, t2;
         QueryPerformanceCounter(&t0);
-        const DWORD r = WaitForMultipleObjects(2, waits, FALSE, 1000);
+        const DWORD r = WaitForMultipleObjects(count, waits, FALSE, 1000);
         QueryPerformanceCounter(&t1);
         if (r == WAIT_OBJECT_0) break;
-        if (r != WAIT_OBJECT_0 + 1) { // timeout or failure: no USB completion for a second, device gone
+        if (r < WAIT_OBJECT_0 + 1 || r >= WAIT_OBJECT_0 + count) { // timeout or failure: no USB completion for a second, device gone
             lost = !giveUp(6, r == WAIT_TIMEOUT ? WAIT_TIMEOUT : GetLastError());
             break;
         }

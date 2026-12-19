@@ -223,6 +223,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0; // already running
     if (wcsstr(cmdLine, L"--autostart-on")) setAutostart(true);
 
+    // A windowless tray process is a prime target for Windows' power throttling (EcoQoS, coarse
+    // timers). The USB thread must wake every few ms; opt out (it costs nothing while idle).
+    PROCESS_POWER_THROTTLING_STATE throttle{};
+    throttle.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    throttle.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+    throttle.StateMask = 0;
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttle, sizeof throttle);
+
     AudioService service;
     g_service = &service;
     std::string err;

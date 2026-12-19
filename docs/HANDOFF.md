@@ -205,6 +205,20 @@ umc22svc ── engine thread (per block: strip → clients → mix → dither �
     up from a freshly built element.
 19. **Testing from PowerShell 5.1:** there is no `Environment.TickCount64` (use `TickCount`), and `$null`
     passed to a `string` P/Invoke parameter arrives as `""` (use `[NullString]::Value`).
+20. **Sudden silence until a restart (found 2026-12-19).** When the USB thread woke later than the playback
+    queue at the host (24 ms at block 2048; waits of 23–37 ms were logged since 2026-12-15, cause outside
+    the driver), the queue ran dry and the playback stream then failed on *every* refill, for good. Each
+    ring restart threw away audio already taken from the playback ring, so the output stayed silent
+    (~1,000 engine xruns/s, nothing logged), and a force restart often fell straight back into it. The
+    failure counter was shared, so each good capture transfer reset it and playback never escalated.
+    Fixes: per-stream failure counters (playback stuck → reopen in ~20 ms, logged as "device lost …
+    where 3"); playback queue = clamp(blockMs, wake+2, 48) ms; a playback low-water event as an extra
+    wake source (no extra wake-ups while capture is on time); a 1 s watchdog that restarts the stream if
+    engine xruns stay ≥100/s for 3 s; the service opts out of power throttling; the stop log line now
+    has packet errors and playback restarts; status has `usbMaxWaitUs` / `playbackRestarts`.
+    **Test:** suspend the service's highest-priority thread (the USB thread) for 30 ms five times a
+    second. The old build went silent for good; the fixed one has 0 playback restarts at 30 ms and
+    recovers from each stall at 55 ms.
 
 ## 8. Hardware truths (corrected during the project)
 

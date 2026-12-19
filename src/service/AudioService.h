@@ -80,6 +80,8 @@ private:
     std::string cmdMode(const std::string& mode);
     std::string cmdWin(const std::string& verb, const std::string& arg);
     std::string cmdBuffer(uint32_t block);
+    std::string restartLocked();
+    void watchdogTick(); // thread-pool timer, once a second while the engine runs
     void maybeIdleLocked();
     // Software monitoring and Windows audio run the engine without any ASIO client.
     bool keepAliveLocked() const;
@@ -120,6 +122,13 @@ private:
     float fillAverage_ = 0;
     uint32_t missed_[ipc::kMaxClients] = {}; // deadlines a client missed in a row (engine thread only)
     uint64_t idleSince_ = 0;      // GetTickCount64 when the last client stopped (0 = not idle)
+    // Watchdog: restarts a stream whose output keeps dropping out (see watchdogTick).
+    static constexpr uint32_t kStuckXrunsPerSecond = 100; // healthy: 0; stuck: hundreds
+    static constexpr uint32_t kStuckSeconds = 3;
+    PTP_TIMER watchdog_ = nullptr;
+    uint32_t watchXruns_ = 0;
+    uint32_t badSeconds_ = 0;
+    uint64_t lastAutoRestart_ = 0;
 
     // Engine scratch (planar float)
     float in_[2][ipc::kMaxBlock];

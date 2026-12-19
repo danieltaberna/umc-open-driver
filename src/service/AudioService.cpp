@@ -135,6 +135,9 @@ bool AudioService::init(std::string* error) {
     }
     blockReady_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     engineStop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    watchdog_ = CreateThreadpoolTimer(
+        [](PTP_CALLBACK_INSTANCE, void* ctx, PTP_TIMER) { static_cast<AudioService*>(ctx)->watchdogTick(); }, this,
+        nullptr);
 
     std::ifstream f(dataDir() / L"settings.json");
     if (f) {
@@ -154,6 +157,12 @@ void AudioService::shutdown() {
         std::lock_guard lock(mutex_);
         stopEngineLocked();
         device_.reset();
+    }
+    if (watchdog_) {
+        SetThreadpoolTimer(watchdog_, nullptr, 0, 0);
+        WaitForThreadpoolTimerCallbacks(watchdog_, TRUE);
+        CloseThreadpoolTimer(watchdog_);
+        watchdog_ = nullptr;
     }
     if (dirty_) saveSettings();
     for (auto& [pid, w] : watched_) {
@@ -305,7 +314,11 @@ bool AudioService::startEngineLocked(uint32_t rate, uint32_t block, std::string*
     const int profile = static_cast<int>(params_.get(P::EngineProfile));
     if (profile == 1) wake = std::min<uint32_t>(16, wake * 2);
     if (profile == 2) wake = 1;
-    usb::IsoConfig cfg{rate_, true, true, 2, wake, std::max<uint32_t>(3, wake + 2)};
+    // Playback queued at the USB host: it grows with the block, up to 48 ms (like capture). Big
+    // buffers already mean big latency, and 24 ms ran dry when the USB thread was woken 25-35 ms
+    // apart (silent output until a restart, 2026-12-19). Small buffers keep their low latency.
+    const uint32_t queueMs = std::clamp<uint32_t>(blockMs, wake + 2, 48);
+    usb::IsoConfig cfg{rate_, true, true, 2, wake, queueMs};
 
     captureRing_.reset(block_ * 4 + 4096);
     playbackRing_.reset(block_ * 4 + 4096);
@@ -339,6 +352,14 @@ bool AudioService::startEngineLocked(uint32_t rate, uint32_t block, std::string*
     shared_->inputLatency = block_ + wakeFrames + kDeviceConverterDelay;
     shared_->outputLatency = prefill + iso_.playbackQueueFrames() + kDeviceConverterDelay;
     shared_->state = static_cast<uint32_t>(ipc::EngineState::Running);
+    watchXruns_ = shared_->engineXruns.load();
+    badSeconds_ = 0;
+    if (watchdog_) {
+        ULARGE_INTEGER rel;
+        rel.QuadPart = static_cast<ULONGLONG>(-10'000'000LL); // 1 s from now (relative, 100 ns units)
+        FILETIME due{rel.LowPart, rel.HighPart};
+        SetThreadpoolTimer(watchdog_, &due, 1000, 200);
+    }
     log("engine start: %u Hz, block %u, wake %u ms, out latency %u", rate_, block_, wake, shared_->outputLatency.load());
     params_.set(P::EngineRate, static_cast<float>(rate_));
     params_.set(P::EngineBlock, static_cast<float>(block_));
@@ -380,9 +401,14 @@ std::string AudioService::cmdBuffer(uint32_t block) {
 }
 
 void AudioService::stopEngineLocked() {
-    if (engineRunning_)
-        log("engine stop after %u blocks, xruns %u, usb max wait %u us, max busy %u us", shared_->blockCounter.load(),
-            shared_->engineXruns.load(), iso_.stats().maxWaitUs.load(), iso_.stats().maxBusyUs.load());
+    if (watchdog_) SetThreadpoolTimer(watchdog_, nullptr, 0, 0); // no wait: may run inside its callback
+    if (engineRunning_) {
+        const auto& st = iso_.stats();
+        log("engine stop after %u blocks, xruns %u, usb max wait %u us, max busy %u us, packet errors %u, "
+            "restarts %u (playback %u)",
+            shared_->blockCounter.load(), shared_->engineXruns.load(), st.maxWaitUs.load(), st.maxBusyUs.load(),
+            st.capturePacketErrors.load(), st.streamRestarts.load(), st.playbackRestarts.load());
+    }
     iso_.stop();
     if (engine_.joinable()) {
         SetEvent(engineStop_);
@@ -432,6 +458,32 @@ void AudioService::ensureRunningLocked() {
 std::string AudioService::restart() {
     std::lock_guard lock(mutex_);
     log("force restart");
+    return restartLocked();
+}
+
+void AudioService::watchdogTick() {
+    // Once a second while the engine runs. A healthy stream has no engine xruns; a stuck one (the
+    // playback queue draining on every refill) counts hundreds a second and sounds silent. Do what
+    // the user had to do by hand: reopen the device and restart the stream, at most every 10 s.
+    std::lock_guard lock(mutex_);
+    if (!engineRunning_) return;
+    const uint32_t xruns = shared_->engineXruns.load();
+    const uint32_t delta = xruns - watchXruns_;
+    watchXruns_ = xruns;
+    badSeconds_ = delta >= kStuckXrunsPerSecond ? badSeconds_ + 1 : 0;
+    if (badSeconds_ < kStuckSeconds) return;
+    const uint64_t now = GetTickCount64();
+    if (lastAutoRestart_ && now - lastAutoRestart_ < 10000) return;
+    lastAutoRestart_ = now;
+    const auto& st = iso_.stats();
+    log("output dropping out (%u xruns in the last second, usb max wait %u us, restarts %u, playback %u): "
+        "restarting the stream",
+        delta, st.maxWaitUs.load(), st.streamRestarts.load(), st.playbackRestarts.load());
+    const std::string r = restartLocked();
+    if (r != "ok") log("automatic restart failed: %s", r.c_str());
+}
+
+std::string AudioService::restartLocked() {
     bool clients = false;
     for (const auto& c : shared_->clients) clients |= c.state == static_cast<uint32_t>(ipc::SlotState::Running);
     const uint32_t rate = rate_, block = block_;
@@ -796,17 +848,18 @@ std::string AudioService::cmdStatus() {
     std::lock_guard lock(mutex_);
     static const char* states[] = {"idle", "running", "no-device", "error"};
     const auto& st = iso_.stats();
-    char buf[512];
+    char buf[768];
     std::snprintf(buf, sizeof buf,
                   "{\"state\":\"%s\",\"device\":%s,\"rate\":%u,\"block\":%u,\"preferredBlock\":%u,\"pendingBlock\":%u,"
                   "\"inLatency\":%u,\"outLatency\":%u,"
-                  "\"xruns\":%u,\"usbErrors\":%u,\"dspLoad\":%.4f,\"wakeups\":%u,\"capturedFrames\":%llu,"
+                  "\"xruns\":%u,\"usbErrors\":%u,\"usbMaxWaitUs\":%u,\"playbackRestarts\":%u,\"dspLoad\":%.4f,"
+                  "\"wakeups\":%u,\"capturedFrames\":%llu,"
                   "\"playbackRates\":[32000,44100,48000],\"volMin\":-127,\"volMax\":0,\"clients\":[",
                   states[std::min<uint32_t>(3, shared_->state.load())], device_ ? "true" : "false",
                   shared_->sampleRate.load(), shared_->blockFrames.load(),
                   static_cast<uint32_t>(params_.get(P::EngineBlock)), shared_->pendingBlock.load(), shared_->inputLatency.load(),
                   shared_->outputLatency.load(), shared_->engineXruns.load(), shared_->usbErrors.load(),
-                  shared_->dspLoad.load(), st.wakeups.load(),
+                  st.maxWaitUs.load(), st.playbackRestarts.load(), shared_->dspLoad.load(), st.wakeups.load(),
                   static_cast<unsigned long long>(st.capturedFrames.load()));
     std::string out = buf;
     out.insert(out.size() - std::strlen("\"clients\":["), "\"windows\":" + bridge_.statusJson() + ",");

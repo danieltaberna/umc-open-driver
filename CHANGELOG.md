@@ -14,6 +14,8 @@ First public version.
 - The DAW records the clean inputs; the effects go to computer apps and monitoring.
 - A music app that misses one deadline is no longer muted until the next buffer change.
 - A driver left loaded in an app after a service restart no longer steals another app's audio.
+- Fixed sudden silence that needed a restart (often more than one): the output now survives late
+  USB wake-ups and recovers by itself when it can't.
 
 ### Effects and mixing
 - Per input: trim, polarity, low cut, noise gate, compressor, 3-band EQ.
