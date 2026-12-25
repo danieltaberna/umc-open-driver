@@ -16,6 +16,7 @@ First public version.
 - A driver left loaded in an app after a service restart no longer steals another app's audio.
 - Fixed sudden silence that needed a restart (often more than one): the output now survives late
   USB wake-ups and recovers by itself when it can't.
+- Builds with ASIO SDK 2.3.5 as well as 2.3.4.
 
 ### Effects and mixing
 - Per input: trim, polarity, low cut, noise gate, compressor, 3-band EQ.

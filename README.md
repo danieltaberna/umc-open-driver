@@ -183,7 +183,7 @@ On the developer's machine (UMC22, Windows 11):
 Requirements:
 - Visual Studio 2026 with the C++ workload and the Windows SDK (no WDK needed);
 - the .NET 10 SDK, for the panel;
-- the [Steinberg ASIO SDK](https://www.steinberg.net/developers/), unpacked into `third_party/asiosdk`
+- the [Steinberg ASIO SDK](https://www.steinberg.net/developers/) (2.3.4 or 2.3.5), unpacked into `third_party/asiosdk`
   (not committed; this project uses it under its GPLv3 option).
 
 ```powershell

@@ -8,7 +8,7 @@
 #include <windows.h>
 #include <objbase.h>
 
-#include "iasiodrv.h"
+#include "AsioInt.h"
 
 #include <algorithm>
 #include <atomic>
@@ -39,7 +39,7 @@ float g_prevOut[2048];
 double g_loopErr = 0;
 long g_loopBlocks = 0;
 
-ASIOTime* onBufferSwitchTimeInfo(ASIOTime*, long idx, ASIOBool) {
+ASIOTime* onBufferSwitchTimeInfo(ASIOTime*, AsioInt idx, ASIOBool) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     if (g_last.QuadPart) {
@@ -69,9 +69,9 @@ ASIOTime* onBufferSwitchTimeInfo(ASIOTime*, long idx, ASIOBool) {
     ++g_callbacks;
     return nullptr;
 }
-void onBufferSwitch(long idx, ASIOBool direct) { onBufferSwitchTimeInfo(nullptr, idx, direct); }
+void onBufferSwitch(AsioInt idx, ASIOBool direct) { onBufferSwitchTimeInfo(nullptr, idx, direct); }
 void onRateChange(ASIOSampleRate r) { std::printf("sample rate changed to %.0f\n", r); }
-long onMessage(long selector, long value, void*, double*) {
+AsioInt onMessage(AsioInt selector, AsioInt value, void*, double*) {
     switch (selector) {
     case kAsioSelectorSupported:
         return value == kAsioResetRequest || value == kAsioSupportsTimeInfo || value == kAsioEngineVersion;
@@ -143,15 +143,15 @@ int main(int argc, char** argv) {
     }
     char name[64];
     g_drv->getDriverName(name);
-    long ins = 0, outs = 0, mn, mx, pref, gran;
+    AsioInt ins = 0, outs = 0, mn, mx, pref, gran;
     g_drv->getChannels(&ins, &outs);
     g_drv->getBufferSize(&mn, &mx, &pref, &gran);
-    std::printf("%s: %ld in / %ld out, buffer %ld..%ld (preferred %ld, granularity %ld)\n", name, ins, outs, mn, mx,
-                pref, gran);
-    for (long ch = 0; ch < ins; ++ch) {
+    std::printf("%s: %ld in / %ld out, buffer %ld..%ld (preferred %ld, granularity %ld)\n", name, long(ins),
+                long(outs), long(mn), long(mx), long(pref), long(gran));
+    for (AsioInt ch = 0; ch < ins; ++ch) {
         ASIOChannelInfo ci{ch, ASIOTrue};
         g_drv->getChannelInfo(&ci);
-        std::printf("  in %ld: %s (type %ld)\n", ch, ci.name, ci.type);
+        std::printf("  in %ld: %s (type %ld)\n", long(ch), ci.name, long(ci.type));
     }
     if (ins < 4) { // the driver lists the loopback pair (inputs 3/4) only while loopback.on is set
         std::printf("this test needs the loopback inputs: run 'umc22_probe svc set loopback.on 1' first\n");
@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
         std::printf("createBuffers(%ld): %s\n", g_block, errName(e));
         return 1;
     }
-    long inLat = 0, outLat = 0;
+    AsioInt inLat = 0, outLat = 0;
     e = g_drv->start();
     if (e != ASE_OK) {
         char msg[128];
@@ -179,8 +179,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     g_drv->getLatencies(&inLat, &outLat);
-    std::printf("running %.0f Hz / %ld frames: latency in %ld (%.2f ms) out %ld (%.2f ms)\n", g_rate, g_block, inLat,
-                inLat * 1000 / g_rate, outLat, outLat * 1000 / g_rate);
+    std::printf("running %.0f Hz / %ld frames: latency in %ld (%.2f ms) out %ld (%.2f ms)\n", g_rate, g_block, long(inLat),
+                inLat * 1000 / g_rate, long(outLat), outLat * 1000 / g_rate);
 
     FILETIME c0, x, k0, u0, k1, u1;
     GetProcessTimes(GetCurrentProcess(), &c0, &x, &k0, &u0);

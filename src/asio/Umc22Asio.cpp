@@ -12,7 +12,7 @@
 #include <olectl.h>
 #include <shellapi.h>
 
-#include "iasiodrv.h"
+#include "AsioInt.h"
 
 #include <atomic>
 #include <cmath>
@@ -129,7 +129,7 @@ public:
     }
 
     void getDriverName(char* name) override { strcpy_s(name, 32, kDriverNameA); } // ASIO: 32-byte buffer
-    long getDriverVersion() override { return kVersion; }
+    AsioInt getDriverVersion() override { return kVersion; }
     void getErrorMessage(char* s) override { strncpy_s(s, 124, error_.c_str(), _TRUNCATE); }
 
     ASIOError start() override {
@@ -162,13 +162,13 @@ public:
         return ASE_OK;
     }
 
-    ASIOError getChannels(long* in, long* out) override {
+    ASIOError getChannels(AsioInt* in, AsioInt* out) override {
         *in = static_cast<long>(inMap_.size());
         *out = umc22::ipc::kOutputs;
         return ASE_OK;
     }
 
-    ASIOError getLatencies(long* in, long* out) override {
+    ASIOError getLatencies(AsioInt* in, AsioInt* out) override {
         // Before start() the service has not computed them; estimate from the buffer size.
         const long block = buffersCreated_ ? static_cast<long>(block_) : preferredBlock();
         *in = inLatency_ ? static_cast<long>(inLatency_) : block + static_cast<long>(rate_ / 500) + 20;
@@ -176,7 +176,7 @@ public:
         return ASE_OK;
     }
 
-    ASIOError getBufferSize(long* minSize, long* maxSize, long* preferred, long* granularity) override {
+    ASIOError getBufferSize(AsioInt* minSize, AsioInt* maxSize, AsioInt* preferred, AsioInt* granularity) override {
         if (engineBusyByOthers()) {
             // Another DAW drives the clock: offer only its buffer size so both stay in sync.
             *minSize = *maxSize = *preferred = static_cast<long>(shared_->blockFrames.load());
@@ -217,7 +217,7 @@ public:
         return ASE_OK;
     }
 
-    ASIOError getClockSources(ASIOClockSource* clocks, long* count) override {
+    ASIOError getClockSources(ASIOClockSource* clocks, AsioInt* count) override {
         if (*count < 1) return ASE_InvalidParameter;
         clocks[0].index = 0;
         clocks[0].associatedChannel = -1;
@@ -227,7 +227,7 @@ public:
         *count = 1;
         return ASE_OK;
     }
-    ASIOError setClockSource(long reference) override { return reference == 0 ? ASE_OK : ASE_InvalidParameter; }
+    ASIOError setClockSource(AsioInt reference) override { return reference == 0 ? ASE_OK : ASE_InvalidParameter; }
 
     ASIOError getSamplePosition(ASIOSamples* pos, ASIOTimeStamp* stamp) override {
         if (!shared_) return ASE_NotPresent;
@@ -248,7 +248,7 @@ public:
         return ASE_OK;
     }
 
-    ASIOError createBuffers(ASIOBufferInfo* infos, long count, long size, ASIOCallbacks* callbacks) override {
+    ASIOError createBuffers(ASIOBufferInfo* infos, AsioInt count, AsioInt size, ASIOCallbacks* callbacks) override {
         if (buffersCreated_) disposeBuffers();
         if (size < 16 || size > static_cast<long>(umc22::ipc::kMaxBlock) || !callbacks) return ASE_InvalidMode;
         if (engineBusyByOthers() && static_cast<uint32_t>(size) != shared_->blockFrames.load()) return ASE_InvalidMode;
@@ -297,7 +297,7 @@ public:
         return ASE_NotPresent;
     }
 
-    ASIOError future(long selector, void*) override {
+    ASIOError future(AsioInt selector, void*) override {
         switch (selector) {
         case kAsioCanTimeInfo:
         case kAsioCanReportOverload:
