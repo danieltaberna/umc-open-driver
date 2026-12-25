@@ -41,6 +41,7 @@ constexpr REFERENCE_TIME kRenderBuffer = 500'000;    // 50 ms
 constexpr double kRenderFill = 0.020;                // keep 20 ms queued in render streams
 constexpr double kRingSlack = 0.020;                 // ring fill target on top of one engine block
 constexpr DWORD kRetryMs = 2000;
+constexpr ULONGLONG kSessionCheckMs = 1000;           // how often the mixer entry is checked for a mute
 constexpr uint32_t kRingFrames = 65536;
 
 enum class Sample { F32, I16, I24, I32 };
@@ -224,11 +225,29 @@ struct WinBridge::Streams {
         ULONGLONG retryAt = 0;
         ComPtr<IAudioEndpointVolume> volume; // play from a real output: we muted it, so restore it
         bool mutedByUs = false;
+        ComPtr<ISimpleAudioVolume> session; // our own entry in Windows' volume mixer
+
+        // Windows remembers a mute in its volume mixer per app and device, and applies it to loopback
+        // capture too: with "umc22svc" muted there, everything looked healthy but computer sound and
+        // the mic were silent, whatever was restarted (found 2026-12-23). Nothing is heard from this
+        // entry itself, and the panel has its own mutes, so undo it. True = it was silenced.
+        bool unmuteSession() {
+            if (!session) return false;
+            BOOL muted = FALSE;
+            float level = 1.0f;
+            const bool isMuted = SUCCEEDED(session->GetMute(&muted)) && muted;
+            const bool isZero = SUCCEEDED(session->GetMasterVolume(&level)) && level < 0.001f;
+            bool restored = false;
+            if (isMuted) restored |= SUCCEEDED(session->SetMute(FALSE, nullptr));
+            if (isZero) restored |= SUCCEEDED(session->SetMasterVolume(1.0f, nullptr));
+            return restored;
+        }
 
         void close() {
             if (mutedByUs && volume) volume->SetMute(FALSE, nullptr);
             mutedByUs = false;
             volume.Reset();
+            session.Reset();
             if (client) client->Stop();
             if (keepClient) keepClient->Stop();
             capture.Reset();
@@ -436,6 +455,12 @@ void WinBridge::run() {
         setStatus(d == 0, s);
     };
 
+    auto checkSession = [&](int d) {
+        if (st.dir[d].unmuteSession() && log)
+            log(d == 0 ? "windows playback: umc22svc was muted in Windows' volume mixer, unmuted it"
+                       : "windows record: umc22svc was muted in Windows' volume mixer, unmuted it");
+    };
+
     auto openDir = [&](int d, const std::wstring& id, const std::wstring& name) {
         auto& x = st.dir[d];
         x.close();
@@ -521,6 +546,9 @@ void WinBridge::run() {
             if (FAILED(h)) return fail(d, id, name, hr("start", h));
             recActive_.store(true, std::memory_order_release);
         }
+        if (FAILED(x.client->GetService(IID_PPV_ARGS(&x.session))) && x.keepClient)
+            x.keepClient->GetService(IID_PPV_ARGS(&x.session)); // same process and device: same mixer entry
+        checkSession(d);
         x.open = true;
         x.id = id;
         x.retryAt = 0;
@@ -644,6 +672,7 @@ void WinBridge::run() {
         return x.render->ReleaseBuffer(n, 0);
     };
 
+    ULONGLONG sessionCheckAt = 0;
     for (;;) {
         reconcile();
         const bool active = st.dir[0].open || st.dir[1].open;
@@ -658,8 +687,12 @@ void WinBridge::run() {
         const DWORD r = WaitForMultipleObjects(active ? 3 : 2, waits, FALSE, retrying ? kRetryMs : INFINITE);
         if (r == WAIT_OBJECT_0) break;
         if (r == WAIT_OBJECT_0 + 1) recheck = true;
+        const ULONGLONG now = GetTickCount64();
+        const bool sessionCheck = now >= sessionCheckAt;
+        if (sessionCheck) sessionCheckAt = now + kSessionCheckMs;
         for (int d = 0; d < 2; ++d) {
             if (!st.dir[d].open) continue;
+            if (sessionCheck) checkSession(d);
             const HRESULT h = d == 0 ? servePlay() : serveRec();
             if (FAILED(h)) {
                 // Device removed, format changed, or taken in exclusive mode: reopen shortly.

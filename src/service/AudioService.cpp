@@ -238,6 +238,17 @@ void AudioService::onDeviceRemoval() {
         // The stream died but the UMC22 is still here (a bus error burst): restart it with the same
         // settings and keep every client attached. They see one glitch instead of a reset.
         deviceLost_ = false;
+        // Playback lost its place first: the USB thread stalled for longer than the queue lasts (6 ms at
+        // block 128, against stalls of 6-9 ms). It would happen again, so queue more from now on. Only
+        // PCs that need it pay the extra latency, until the service restarts.
+        const auto& st = iso_.stats();
+        if (st.firstFailWhere.load() == 3 && minQueueMs_ < 24) {
+            const uint32_t queuedMs = queuedMs_;
+            if (queuedMs < 24) {
+                minQueueMs_ = std::clamp<uint32_t>(queuedMs * 2, 12, 24);
+                log("playback queue ran dry at %u ms: using %u ms from now on", queuedMs, minQueueMs_);
+            }
+        }
         bool clients = false;
         for (const auto& c : shared_->clients) clients |= c.state == static_cast<uint32_t>(ipc::SlotState::Running);
         std::string err;
@@ -317,7 +328,7 @@ bool AudioService::startEngineLocked(uint32_t rate, uint32_t block, std::string*
     // Playback queued at the USB host: it grows with the block, up to 48 ms (like capture). Big
     // buffers already mean big latency, and 24 ms ran dry when the USB thread was woken 25-35 ms
     // apart (silent output until a restart, 2026-12-19). Small buffers keep their low latency.
-    const uint32_t queueMs = std::clamp<uint32_t>(blockMs, wake + 2, 48);
+    const uint32_t queueMs = std::max(std::clamp<uint32_t>(blockMs, wake + 2, 48), minQueueMs_);
     usb::IsoConfig cfg{rate_, true, true, 2, wake, queueMs};
 
     captureRing_.reset(block_ * 4 + 4096);
@@ -350,6 +361,7 @@ bool AudioService::startEngineLocked(uint32_t rate, uint32_t block, std::string*
         return false;
     }
     shared_->inputLatency = block_ + wakeFrames + kDeviceConverterDelay;
+    queuedMs_ = iso_.playbackQueueFrames() * 1000 / rate_;
     shared_->outputLatency = prefill + iso_.playbackQueueFrames() + kDeviceConverterDelay;
     shared_->state = static_cast<uint32_t>(ipc::EngineState::Running);
     watchXruns_ = shared_->engineXruns.load();

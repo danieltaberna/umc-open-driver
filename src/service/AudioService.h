@@ -128,6 +128,8 @@ private:
     PTP_TIMER watchdog_ = nullptr;
     uint32_t watchXruns_ = 0;
     uint32_t badSeconds_ = 0;
+    uint32_t minQueueMs_ = 0; // playback queue floor, raised when the queue has run dry on this PC
+    uint32_t queuedMs_ = 0;   // what the running (or last) stream queued
     uint64_t lastAutoRestart_ = 0;
 
     // Engine scratch (planar float)
