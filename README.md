@@ -82,7 +82,7 @@ You need administrator rights once.
 
 1. **Plug in the UMC22.**
 2. **Run the setup exe** from the [Releases](https://github.com/danieltaberna/umc-open-driver/releases) page
-   once one is published. If SmartScreen appears, choose *More info → Run anyway*. If you
+   (currently a beta). If SmartScreen appears, choose *More info → Run anyway*. If you
    [built it yourself](#build), run `installer\install.ps1` as administrator instead. Either one:
    - backs up the Behringer driver to `backup\` (it stays installed, so you can switch back);
    - trusts a certificate for the driver catalogue;
@@ -260,7 +260,7 @@ docs/           hardware facts, control protocol, developer notes, screenshots
   the signing key before Windows trusts it. The exe itself is unsigned, so SmartScreen warns about it.
 - **The panel uses about 90 MB while open** (WinUI 3's baseline). It uses nothing when closed.
 - **Another USB port means rebinding** (see the FAQ).
-- **No published release or update check yet.**
+- **No update check yet.** New versions appear on the Releases page.
 
 ## Contributing
 
