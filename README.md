@@ -89,7 +89,8 @@ You need administrator rights once.
    - binds the UMC22 to Microsoft's WinUSB driver ("ASIO mode");
    - registers the ASIO driver as **"UMC22"**;
    - starts the background service at sign-in.
-3. **Unplug and replug the UMC22** once, if Windows asks for a restart.
+3. **Unplug and replug the UMC22** if setup asks, or if it doesn't show up. The same goes for switching
+   between ASIO mode and Windows mode.
 4. **In your DAW, choose the ASIO driver "UMC22"** and, for now, **set the sample rate to 48 kHz**
    (see [Known issues](#known-issues)).
 

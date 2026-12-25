@@ -57,7 +57,11 @@ try {
     }
     Write-Host 'Trusted driver certificate.'
 
-    & $setup asio-mode (Join-Path $Root 'driver\umc22_winusb.inf')
+    $replug = $false
+    & $setup asio-mode (Join-Path $Root 'driver\umc22_winusb.inf') | ForEach-Object {
+        Write-Host $_
+        if ($_ -match 'reboot is required') { $replug = $true } # another driver held the device: a replug is enough
+    }
     if ($LASTEXITCODE -eq 3) {
         Write-Warning 'No UMC22 is connected. Plug it in, then press "Use the UMC22 with this app" in Settings > General.'
     } elseif ($LASTEXITCODE) { throw "umc22_setup asio-mode failed ($LASTEXITCODE)" }
@@ -80,6 +84,8 @@ try {
     }
 
     & $setup status
+    if ($replug) { Write-Host 'Unplug the UMC22 and plug it back in to finish.' }
 } finally {
     if ($Log) { Stop-Transcript | Out-Null }
 }
+if ($replug) { exit 10 } # the setup exe shows this as a message
