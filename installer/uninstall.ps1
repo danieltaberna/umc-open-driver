@@ -16,10 +16,17 @@ try {
 
     & (Join-Path $bin 'umc22_setup.exe') windows-mode
     $pkgs = (pnputil /enum-drivers | Out-String) -split "\r?\n\r?\n" | Where-Object { $_ -match 'umc22_winusb\.inf' }
-    foreach ($p in $pkgs) { if ($p -match 'Published Name:\s+(oem\d+\.inf)') { pnputil /delete-driver $Matches[1] | Out-Null } }
+    foreach ($p in $pkgs) { if ($p -match '\b(oem\d+\.inf)') { pnputil /delete-driver $Matches[1] /uninstall | Out-Null } }
 
-    $thumb = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $Root 'driver\umc22_driver.cer')).Thumbprint
-    foreach ($store in 'Root', 'TrustedPublisher') { Remove-Item "Cert:\LocalMachine\$store\$thumb" -ErrorAction SilentlyContinue }
+    $cer = Join-Path $Root 'driver\umc22_driver.cer'
+    if (Test-Path $cer) {
+        $thumb = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 $cer).Thumbprint
+        foreach ($store in 'Root', 'TrustedPublisher') { Remove-Item "Cert:\LocalMachine\$store\$thumb" -ErrorAction SilentlyContinue }
+    }
+    # Certificates made on this PC by the setup exe.
+    foreach ($store in 'Root', 'TrustedPublisher') {
+        Get-ChildItem "Cert:\LocalMachine\$store" | Where-Object Subject -eq 'CN=UMC22 Open Driver (this PC)' | Remove-Item
+    }
 
     if ($RestoreBehringer) {
         Get-ChildItem (Join-Path $Root 'backup\behringer-2.8.40') -Recurse -Filter busb2902.inf | ForEach-Object { pnputil /add-driver $_.FullName /install }

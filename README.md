@@ -80,10 +80,12 @@ benchmark. Both drivers support the same hardware limits: 16-bit, up to 48 kHz.<
 
 You need administrator rights once.
 
-1. **Get the files.** Build them (see [Build](#build)), or unpack a release into a folder.
-2. **Run `installer\install.ps1` as administrator.** It:
+1. **Plug in the UMC22.**
+2. **Run the setup exe** from the [Releases](https://github.com/danieltaberna/umc-open-driver/releases) page
+   once one is published. If SmartScreen appears, choose *More info → Run anyway*. If you
+   [built it yourself](#build), run `installer\install.ps1` as administrator instead. Either one:
    - backs up the Behringer driver to `backup\` (it stays installed, so you can switch back);
-   - trusts the driver catalogue's local certificate;
+   - trusts a certificate for the driver catalogue;
    - binds the UMC22 to Microsoft's WinUSB driver ("ASIO mode");
    - registers the ASIO driver as **"UMC22"**;
    - starts the background service at sign-in.
@@ -111,15 +113,22 @@ The **To apps** screen on the overview always says which microphone to pick, or 
 - **Windows mode** hands the UMC22 back to Windows' own class driver.
 
 Switch in the tray menu or in **Settings → General → Driver**. Each switch asks for administrator
-approval. To uninstall, run `installer\uninstall.ps1` as administrator; add `-RestoreBehringer` to
+approval. To uninstall, use Windows Settings → Apps. If you installed with the script, run
+`installer\uninstall.ps1` as administrator; add `-RestoreBehringer` to
 reinstall the old driver from the backup.
 
 ## FAQ and troubleshooting
 
-**It crackles, even at buffer 2048.**
-Set your DAW to **48 kHz**. At 44.1 kHz the UMC22's USB stream drops out now and then, below the DAW
-buffer, so a bigger buffer doesn't help. The status strip marks 44.1 kHz with ⚠. A fix is planned
-(see [Known issues](#known-issues)).
+**I hear a short click or crackle now and then.**
+Set your DAW to **48 kHz**. At 44.1 kHz the UMC22's USB stream can still drop out now and then. The
+driver now recovers in about 25 ms, so you hear a click rather than a second of broken sound, but
+48 kHz is the cleanest. The status strip marks 44.1 kHz with ⚠. If it also happens at 48 kHz with a
+small buffer, choose a bigger one: the PC isn't keeping up.
+
+**The sound suddenly goes silent.**
+Two causes of this are fixed: the USB stream getting stuck until a restart, and `umc22svc` being muted in
+Windows' volume mixer (the driver now unmutes itself within a second). Update to the latest version.
+If it still happens, press **RESTART** on the overview and send us the diagnostic report.
 
 **Valorant / Discord hears my computer sound or an echo instead of my mic.**
 The app is using the cable that carries computer sound. Choose the device the **To apps** screen
@@ -183,8 +192,8 @@ On the developer's machine (UMC22, Windows 11):
 Requirements:
 - Visual Studio 2026 with the C++ workload and the Windows SDK (no WDK needed);
 - the .NET 10 SDK, for the panel;
-- the [Steinberg ASIO SDK](https://www.steinberg.net/developers/) (2.3.4 or 2.3.5), unpacked into `third_party/asiosdk`
-  (not committed; this project uses it under its GPLv3 option).
+- the [Steinberg ASIO SDK](https://www.steinberg.net/developers/) (2.3.4 or 2.3.5), unpacked into
+  `third_party/asiosdk` (not committed; this project uses it under its GPLv3 option).
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
@@ -195,6 +204,9 @@ cmake --build build32 --config Release --target umc22_asio   # 32-bit ASIO DLL f
 powershell -File driver\sign.ps1              # sign the WinUSB INF catalogue (local certificate)
 dotnet publish src\panel -c Release -r win-x64 -p:Platform=x64 -o build\bin\Release\panel
 ```
+
+To build all of it and pack a setup exe in `out\`, run `installer\build-release.ps1` (needs
+[Inno Setup 6](https://jrsoftware.org/isinfo.php)).
 
 Copy `build32\bin\Release\umc22_asio32.dll` next to `umc22svc.exe`. The NativeAOT publish needs
 `vswhere.exe` on `PATH` (it lives in `C:\Program Files (x86)\Microsoft Visual Studio\Installer`).
@@ -238,15 +250,16 @@ docs/           hardware facts, control protocol, developer notes, screenshots
 
 ## Known issues
 
-- **44.1 kHz crackles.** The USB stream restarts about 10 times more often at 44.1 kHz than at 48 kHz.
-  Use 48 kHz until it is fixed (the plan: run the device at 48 kHz and convert in the engine).
+- **44.1 kHz can still click.** The USB stream sometimes drops out and recovers in about 25 ms. Use
+  48 kHz for the cleanest sound (a possible fix: run the device at 48 kHz and convert in the engine).
 - **Windows needs a virtual cable for the mic.** Windows only lets kernel drivers create audio devices,
   and this project has none, so the mic for apps borrows VB-CABLE. A device of our own would need a
   Microsoft-signed kernel driver.
-- **Self-signed driver catalogue.** The installer trusts a locally generated certificate.
+- **Self-signed driver catalogue.** The setup exe signs it with a certificate made on your PC and deletes
+  the signing key before Windows trusts it. The exe itself is unsigned, so SmartScreen warns about it.
 - **The panel uses about 90 MB while open** (WinUI 3's baseline). It uses nothing when closed.
 - **Another USB port means rebinding** (see the FAQ).
-- **No releases or update check yet.**
+- **No published release or update check yet.**
 
 ## Contributing
 

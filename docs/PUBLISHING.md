@@ -33,10 +33,12 @@ git push -u origin main
 
 ## Before the first release
 
-- [ ] Build Release binaries (x64 and the 32-bit ASIO DLL) and zip them with `installer\` and `driver\`.
+- [ ] Commit everything first: under the GPL, the tagged source must match the binaries.
+- [ ] Run `installer\build-release.ps1` (needs Inno Setup 6). It builds, tests and packs `out\UMC22-Open-Driver-Setup-<version>.exe`.
+- [ ] Install, use and uninstall it on a clean PC with a UMC22.
 - [ ] Release notes from [CHANGELOG.md](../CHANGELOG.md).
-- [ ] Check that no ASIO SDK file is in the zip (only our binaries built against it).
-- [ ] Attach the zip to a GitHub release tagged `v0.1.0`.
+- [ ] Check that no ASIO SDK file is in `out\stage` (only our binaries built against it).
+- [ ] Attach the exe, with its SHA-256, to a GitHub release tagged `v0.1.0`.
 
 ## Where people look for this
 

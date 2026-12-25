@@ -16,6 +16,8 @@ First public version.
 - A driver left loaded in an app after a service restart no longer steals another app's audio.
 - Fixed sudden silence that needed a restart (often more than one): the output now survives late
   USB wake-ups and recovers by itself when it can't.
+- Small buffers: when the PC stalls for longer than the USB playback queue lasts, the driver now queues
+  more from then on, instead of dropping out again and again.
 - Builds with ASIO SDK 2.3.5 as well as 2.3.4.
 
 ### Effects and mixing
@@ -25,6 +27,8 @@ First public version.
 
 ### Windows
 - Computer sound through the UMC22 next to ASIO, and the mic (with effects) for Discord, Valorant or OBS.
+- Fixed silent computer sound and mic when `umc22svc` was muted in Windows' volume mixer: Windows
+  remembers that mute across restarts, so the service now undoes it within a second.
 - One-click setups: *Simple · free* (built-in output, muted automatically while captured, plus one
   VB-CABLE for the mic) and *Virtual cables*.
 
@@ -33,5 +37,10 @@ First public version.
   dB readouts, and a status strip with a buffer-size dropdown.
 - Plain-named settings pages and a one-click diagnostic report.
 
+### Setup
+- A setup exe with an uninstaller. The driver catalogue is signed on each PC with a certificate of its own,
+  and the signing key is deleted before Windows trusts it.
+- Fixed switching to Windows mode, which failed with "no matching driver found".
+
 ### Known issues
-- 44.1 kHz can crackle (USB stream restarts); use 48 kHz for now.
+- 44.1 kHz can still click when the USB stream drops out (it recovers in about 25 ms); use 48 kHz for now.

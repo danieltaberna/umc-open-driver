@@ -220,6 +220,18 @@ umc22svc ── engine thread (per block: strip → clients → mix → dither �
     second. The old build went silent for good; the fixed one has 0 playback restarts at 30 ms and
     recovers from each stall at 55 ms.
 
+21. **`umc22svc` muted in Windows' volume mixer = total silence (found 2026-12-23).** Windows keeps a mute
+    per app and device, and applies it to loopback capture as well as render streams. Every status said
+    "running" with 0 errors, and restarts changed nothing, while computer sound and the mic were digital
+    silence. `Dir::unmuteSession()` in WinBridge checks its own mixer entry on open and once a second, undoes
+    a mute or a zero volume, and logs it. What muted it is unknown (Chrome and system sounds were muted on
+    the same endpoint). **Shared-memory meters freeze while the panel is closed** (`umc22_probe shm` then
+    shows stale peaks; look at "heartbeat age").
+22. **Playback queue floor (2026-12-23, not yet seen working on the device).** At block 128 only 6 ms is
+    queued, and stalls of 6-9 ms lost the stream up to 18 times a day ("where 3, error 87"). After such a
+    loss `onDeviceRemoval` raises `minQueueMs_` to 12, then 24 ms, until the service restarts. "where 1,
+    error 31" (capture) is a different failure and still open; the stream recovers by itself.
+
 ## 8. Hardware truths (corrected during the project)
 
 - 16-bit, 48 kHz maximum.
@@ -242,8 +254,11 @@ umc22svc ── engine thread (per block: strip → clients → mix → dither �
    Next: the user installs VB-CABLE (A+B for the mic too), closes Voicemeeter, then in the panel turns
    on Windows audio and presses "Make Windows' default output". A virtual device of our own would need
    a Microsoft-signed kernel (ACX/SysVAD) driver.
-6. **Release packaging:** a one-click installer, plus proper signing for distribution (EV cert /
-   attestation for the catalogue).
+6. **Release packaging:** `installer\build-release.ps1` packs `out\UMC22-Open-Driver-Setup-<version>.exe`
+   (Inno Setup, `installer\umc22.iss`). Each PC signs the catalogue with its own certificate and deletes the
+   key before trusting it. Installed on the developer's PC on 2026-12-26: Windows accepted the per-PC signature
+   and FL Studio, computer sound and the mic worked. Not tested on a clean PC. The exe is unsigned
+   (SmartScreen warning).
 7. **Plugging into another USB port means rebinding** (*Settings → Driver mode → ASIO mode*). This could
    be automated: the service could detect an unbound `08BB:2902` and offer to bind it.
 8. **Panel memory** is about 98 MB against a 60 MB target (WinUI baseline). Options: lazy-build the

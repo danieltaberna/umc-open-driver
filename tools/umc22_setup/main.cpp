@@ -100,7 +100,7 @@ int bindAll(const DriverMatch& match) {
     const auto ids = presentInstances();
     if (ids.empty()) {
         std::puts("No UMC22 connected.");
-        return 1;
+        return 3; // install.ps1 treats this as "plug it in later"
     }
     bool reboot = false;
     int failures = 0;
@@ -137,7 +137,7 @@ int windowsMode() {
     return bindAll([](const SP_DRVINFO_DATA_W&, const SP_DRVINFO_DETAIL_DATA_W& detail) {
         std::wstring_view inf = detail.InfFileName;
         return inf.size() >= 8 && _wcsicmp(inf.substr(inf.size() - 8).data(), L"\\usb.inf") == 0 &&
-               wcsstr(detail.HardwareID, L"USB\\COMPOSITE") != nullptr;
+               _wcsicmp(detail.HardwareID, L"USB\\COMPOSITE") == 0; // Windows reports it in lower case
     });
 }
 
